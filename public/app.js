@@ -1,37 +1,28 @@
 const grid=document.querySelector("#quotes"),filters=document.querySelector("#filters");
-document.querySelector("#year").textContent=new Date().getFullYear();
+const $=s=>document.querySelector(s);
+$("#year").textContent=new Date().getFullYear();
+let quoteData=[],faithData=[],currentDailyQuote=null,currentDailyVerse=null,verseIndex=0;
 function safe(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-async function load(category="all"){
-  grid.textContent="Loading…";
-  try{
-    const r=await fetch("/api/quotes?category="+encodeURIComponent(category));
-    if(!r.ok)throw Error();
-    const d=await r.json();
-    grid.innerHTML=d.quotes.map(q=>'<article class="quote"><p>“'+safe(q.text)+'”</p><small>'+safe(q.source)+'</small></article>').join("")||"No quotes yet.";
-  }catch{grid.textContent="Could not load quotes. Refresh to try again."}
-}
-async function featureVerse(){
-  try{
-    const r=await fetch("/api/quotes?category=faith");
-    if(!r.ok)throw Error();
-    const data=await r.json();
-    if(!data.quotes.length)return;
-    const verse=data.quotes[Math.floor(Math.random()*data.quotes.length)];
-    const section=document.querySelector("#faith");
-    const block=section.querySelector("blockquote");
-    const reference=section.querySelector("blockquote + small");
-    if(block)block.textContent="“"+verse.text+"”";
-    if(reference)reference.textContent=verse.source.toUpperCase();
-  }catch{/* Keep the built-in verse visible if the API is unavailable. */}
-}
-filters.addEventListener("click",e=>{
-  const b=e.target.closest("button[data-cat]");
-  if(!b)return;
-  filters.querySelectorAll("button").forEach(x=>x.classList.remove("active"));
-  b.classList.add("active");
-  load(b.dataset.cat);
-});
-document.querySelector("#menu").addEventListener("click",()=>document.querySelector("#nav").classList.toggle("open"));
-document.querySelector("#nav").addEventListener("click",e=>{if(e.target.closest("a"))document.querySelector("#nav").classList.remove("open")});
-load();
-featureVerse();
+function notify(message){const toast=$("#toast");toast.textContent=message;toast.classList.add("show");clearTimeout(notify.timer);notify.timer=setTimeout(()=>toast.classList.remove("show"),2300)}
+async function copyText(value){try{await navigator.clipboard.writeText(value);notify("Copied to clipboard.");}catch{const area=document.createElement("textarea");area.value=value;area.style.position="fixed";area.style.opacity="0";document.body.append(area);area.select();try{document.execCommand("copy");notify("Copied to clipboard.");}catch{notify("Copy is unavailable in this browser.");}area.remove();}}
+async function shareText(title,text){if(navigator.share){try{await navigator.share({title,text});return;}catch(e){if(e.name==="AbortError")return;}}await copyText(text+"\n\nNERO HARD — Built by Discipline");}
+function dayIndex(length){const d=new Date();const start=new Date(d.getFullYear(),0,0);const day=Math.floor((d-start)/86400000);return length?day%length:0}
+function showDailyQuote(){if(!quoteData.length)return;currentDailyQuote=quoteData.filter(q=>q.category!=="faith")[dayIndex(quoteData.filter(q=>q.category!=="faith").length)];if(!currentDailyQuote)return;$("#daily-quote").textContent="“"+currentDailyQuote.text+"”";$("#daily-quote-source").textContent=currentDailyQuote.source.toUpperCase()}
+function showVerse(index){if(!faithData.length)return;verseIndex=(index+faithData.length)%faithData.length;currentDailyVerse=faithData[verseIndex];$("#daily-verse").textContent="“"+currentDailyVerse.text+"”";$("#daily-verse-source").textContent=currentDailyVerse.source.toUpperCase();$("#faith-verse").textContent="“"+currentDailyVerse.text+"”";$("#faith-reference").textContent=currentDailyVerse.source.toUpperCase()}
+async function getQuotes(category="all"){const r=await fetch("/api/quotes?category="+encodeURIComponent(category),{headers:{Accept:"application/json"}});if(!r.ok)throw Error("Request failed");const d=await r.json();if(!Array.isArray(d.quotes))throw Error("Invalid quote response");return d.quotes}
+function quoteCard(q){const payload=safe(q.text),source=safe(q.source);return '<article class="quote"><p>“'+payload+'”</p><small>'+source+'</small><div class="actions"><button class="outline" data-copy="'+encodeURIComponent(q.text+" — "+q.source)+'">COPY</button><button class="outline" data-share="'+encodeURIComponent(q.text+" — "+q.source)+'">SHARE ↗</button></div></article>'}
+async function load(category="all"){grid.textContent="Loading…";try{const data=category==="all"?quoteData:quoteData.filter(q=>q.category===category);grid.innerHTML=data.map(quoteCard).join("")||"No quotes found in this collection yet.";}catch{grid.textContent="Could not load quotes. Please refresh to try again."}}
+async function init(){try{quoteData=await getQuotes("all");faithData=quoteData.filter(q=>q.category==="faith");showDailyQuote();showVerse(dayIndex(faithData.length));await load();}catch{grid.textContent="Could not load quotes. Please refresh to try again.";$("#daily-quote").textContent="Your next step matters. Keep moving with purpose.";$("#daily-verse").textContent="Be strong and courageous. — Joshua 1:9";}}
+filters.addEventListener("click",e=>{const b=e.target.closest("button[data-cat]");if(!b)return;filters.querySelectorAll("button").forEach(x=>{x.classList.toggle("active",x===b);x.setAttribute("aria-pressed",String(x===b));});load(b.dataset.cat);});
+grid.addEventListener("click",e=>{const c=e.target.closest("[data-copy]"),s=e.target.closest("[data-share]");if(c)copyText(decodeURIComponent(c.dataset.copy));if(s)shareText("NERO HARD",decodeURIComponent(s.dataset.share));});
+$("#copy-daily").addEventListener("click",()=>currentDailyQuote&&copyText(currentDailyQuote.text+" — "+currentDailyQuote.source));
+$("#share-daily").addEventListener("click",()=>currentDailyQuote&&shareText("NERO HARD Motivation",currentDailyQuote.text+" — "+currentDailyQuote.source));
+$("#next-verse").addEventListener("click",()=>showVerse(verseIndex+1));
+$("#faith-next").addEventListener("click",()=>showVerse(verseIndex+1));
+$("#share-verse").addEventListener("click",()=>currentDailyVerse&&shareText("NERO HARD Scripture",currentDailyVerse.text+" — "+currentDailyVerse.source));
+$("#faith-copy").addEventListener("click",()=>currentDailyVerse&&copyText(currentDailyVerse.text+" — "+currentDailyVerse.source));
+$("#faith-share").addEventListener("click",()=>currentDailyVerse&&shareText("NERO HARD Scripture",currentDailyVerse.text+" — "+currentDailyVerse.source));
+$("#share-site").addEventListener("click",()=>shareText("NERO HARD","Discipline. Faith. Strength. Legacy. "+location.href));
+const menu=$("#menu"),nav=$("#nav");menu.addEventListener("click",()=>{const open=nav.classList.toggle("open");menu.setAttribute("aria-expanded",String(open));menu.setAttribute("aria-label",open?"Close navigation":"Open navigation");menu.textContent=open?"×":"☰";});
+nav.addEventListener("click",e=>{if(e.target.closest("a")){nav.classList.remove("open");menu.setAttribute("aria-expanded","false");menu.setAttribute("aria-label","Open navigation");menu.textContent="☰";}});
+init();
